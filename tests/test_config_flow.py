@@ -156,3 +156,45 @@ async def test_options_settings(hass: HomeAssistant, mock_price) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_SCAN_INTERVAL] == 30
+
+
+async def test_select_without_candidates_returns_to_menu(hass: HomeAssistant, mock_price) -> None:
+    entry = await _setup(hass)
+    await _add(hass, entry, KANDIDAT)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    # Kandidaten verschwinden, nachdem das Menü angezeigt wurde
+    entry.runtime_data._kandidaten.clear()
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"action": "edit"})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+
+async def test_options_edit_validation_errors(hass: HomeAssistant, mock_price) -> None:
+    entry = await _setup(hass)
+    await _add(hass, entry, KANDIDAT)
+    await hass.async_block_till_done()
+    kid_id = next(iter(entry.runtime_data.get_kandidaten()))
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"action": "edit"})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"kid_id": kid_id, "action": "edit"}
+    )
+    assert result["step_id"] == "edit_kandidat"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**KANDIDAT, "kuerzel": " "}
+    )
+    assert result["errors"] == {"kuerzel": "invalid_kuerzel"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**KANDIDAT, "datenquelle": "ing", "isin": ""}
+    )
+    assert result["errors"] == {"isin": "isin_required"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**KANDIDAT, "notiz": "x" * 51}
+    )
+    assert result["errors"] == {"notiz": "notiz_too_long"}
+    mock_price[1].return_value = dict(NO_PRICE)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], KANDIDAT)
+    assert result["errors"] == {"base": "price_not_found"}

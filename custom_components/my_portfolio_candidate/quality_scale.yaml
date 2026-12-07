@@ -9,11 +9,9 @@ rules:
   appropriate-polling: done
   brands:
     status: todo
-    comment: Dateien liegen in brand/, Format- und Größenanforderungen wurden nicht geprüft.
+    comment: Icons und Logos entsprechen jetzt den Maßvorgaben (Icons 256/512 px, Logos 512x128 bzw. 1024x256). Offen, weil die Regel im Core-Review geprüft wird und der lokale brand/-Ordner erst ab Home Assistant 2026.3 genutzt wird (Mindestversion hier 2024.12).
   common-modules: done
-  config-flow-test-coverage:
-    status: todo
-    comment: Config Flow ist zu 97 % abgedeckt, die Regel verlangt vollständige Abdeckung (fehlend u. a. config_flow.py Zeilen 231, 283-291).
+  config-flow-test-coverage: done
   config-flow: done
   dependency-transparency:
     status: exempt
