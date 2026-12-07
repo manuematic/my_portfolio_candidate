@@ -1,0 +1,139 @@
+# Ehrliche Selbsteinschätzung nach der Home-Assistant-Qualitätsskala.
+# Stand: v0.3.2. "done" nur, wenn im Code vorhanden (und getestet, soweit möglich).
+# Kein Tier ist im Manifest deklariert: Bronze ist noch nicht vollständig erfüllt.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: Die Integration stellt keine Aktionen (Services) bereit.
+  appropriate-polling: done
+  brands:
+    status: todo
+    comment: Dateien liegen in brand/, Format- und Größenanforderungen wurden nicht geprüft.
+  common-modules: done
+  config-flow-test-coverage:
+    status: todo
+    comment: Config Flow ist zu 97 % abgedeckt, die Regel verlangt vollständige Abdeckung (fehlend u. a. config_flow.py Zeilen 231, 283-291).
+  config-flow: done
+  dependency-transparency:
+    status: exempt
+    comment: Keine externen Python-Abhängigkeiten, es wird nur das in Home Assistant enthaltene aiohttp genutzt.
+  docs-actions:
+    status: exempt
+    comment: Die Integration stellt keine Aktionen bereit.
+  docs-conditions:
+    status: exempt
+    comment: Die Integration stellt keine Automations-Bedingungen bereit.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: Die Integration stellt keine eigenen Automations-Trigger bereit.
+  entity-event-setup:
+    status: exempt
+    comment: Entitäten abonnieren keine eigenen Events, Updates kommen über den Coordinator (CoordinatorEntity).
+  entity-unique-id: done
+  has-entity-name:
+    status: todo
+    comment: has_entity_name ist gesetzt, der Entity-Name besteht aber aus dem Kandidatennamen statt aus einem Gerät pro Kandidat mit übersetztem Namen.
+  runtime-data: done
+  test-before-configure:
+    status: done
+    comment: Das Anlegen einer Liste braucht keine Verbindung; beim Hinzufügen/Bearbeiten eines Kandidaten wird ein Kurs abgerufen.
+  test-before-setup: done
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions:
+    status: exempt
+    comment: Die Integration stellt keine Aktionen bereit.
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: todo
+    comment: README noch nicht gegen die Regel geprüft.
+  docs-installation-parameters:
+    status: todo
+    comment: README noch nicht gegen die Regel geprüft.
+  entity-unavailable:
+    status: todo
+    comment: Bei Teilausfall (ein Kandidat ohne Kurs) bleibt der letzte Kurs stehen statt unavailable zu werden.
+  integration-owner: done
+  log-when-unavailable:
+    status: todo
+    comment: Die Kursabruf-Funktionen loggen jeden Fehlschlag einzeln, nicht einmal pro Ausfall/Wiederherstellung.
+  parallel-updates:
+    status: todo
+    comment: PARALLEL_UPDATES ist nicht gesetzt.
+  reauthentication-flow:
+    status: exempt
+    comment: ING und Yahoo Finance werden ohne Authentifizierung genutzt.
+  test-coverage:
+    status: todo
+    comment: Gesamtabdeckung ca. 83 %, ing.py und yahoo_finance.py nur ca. 20-27 %.
+
+  # Gold
+  devices: done
+  diagnostics:
+    status: todo
+    comment: Keine diagnostics.py vorhanden.
+  discovery-update-info:
+    status: exempt
+    comment: Cloud-Dienst ohne Geräte im lokalen Netzwerk.
+  discovery:
+    status: exempt
+    comment: Cloud-Dienst ohne Geräte im lokalen Netzwerk.
+  docs-data-update:
+    status: todo
+    comment: README noch nicht gegen die Regel geprüft.
+  docs-examples: done
+  docs-known-limitations:
+    status: todo
+    comment: README beschreibt bekannte Einschränkungen noch nicht gesondert.
+  docs-supported-devices:
+    status: exempt
+    comment: Es gibt keine Geräte, nur Kursdaten aus ING und Yahoo Finance.
+  docs-supported-functions:
+    status: todo
+    comment: README noch nicht gegen die Regel geprüft.
+  docs-troubleshooting:
+    status: todo
+    comment: README enthält keinen Abschnitt zur Fehlersuche.
+  docs-use-cases:
+    status: todo
+    comment: README noch nicht gegen die Regel geprüft.
+  dynamic-devices:
+    status: exempt
+    comment: Pro Liste gibt es ein festes Dienst-Gerät; Kandidaten sind Entitäten und werden dynamisch ergänzt.
+  entity-category: done
+  entity-device-class:
+    status: todo
+    comment: Der Kurs-Sensor hat keine Device Class.
+  entity-disabled-by-default:
+    status: exempt
+    comment: Pro Kandidat gibt es nur zwei Entitäten, beide sind nützlich und nicht laut.
+  entity-translations:
+    status: todo
+    comment: Entity-Namen stammen aus den Kandidatendaten, nicht aus Übersetzungen.
+  exception-translations:
+    status: todo
+    comment: Die UpdateFailed-Meldung ist nicht übersetzbar.
+  icon-translations:
+    status: todo
+    comment: Icons werden per icon-Property gesetzt, nicht über icons.json.
+  reconfiguration-flow:
+    status: todo
+    comment: Kein Reconfigure-Flow vorhanden.
+  repair-issues:
+    status: todo
+    comment: Es werden keine Repair-Issues erzeugt.
+  stale-devices:
+    status: exempt
+    comment: Pro Liste gibt es genau ein Gerät, das mit dem Config Entry entfernt wird.
+
+  # Platinum
+  async-dependency: done
+  inject-websession: done
+  strict-typing:
+    status: todo
+    comment: Kein strict typing / py.typed, nicht mit mypy geprüft.
