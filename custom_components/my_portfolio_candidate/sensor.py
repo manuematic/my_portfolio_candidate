@@ -5,16 +5,10 @@ import logging
 from typing import Any
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    DOMAIN,
-    NAME,
     ATTR_BEZEICHNUNG,
     ATTR_KUERZEL,
     ATTR_WKN,
@@ -32,80 +26,33 @@ from .const import (
     ATTR_TAGES_PCT,
     ATTR_KURS_UNTERSCHRITTEN,
 )
-from .coordinator import MyPortfolioCandidateCoordinator
+from .coordinator import MyPortfolioCandidateConfigEntry, MyPortfolioCandidateCoordinator
+from .entity import MyPortfolioCandidateEntity, setup_candidate_entities
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: MyPortfolioCandidateConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: MyPortfolioCandidateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    known_ids: set[str] = set()
-
-    @callback
-    def _handle_coordinator_update() -> None:
-        new_entities = []
-        for kid_id in coordinator.get_kandidaten():
-            if kid_id not in known_ids:
-                known_ids.add(kid_id)
-                new_entities.append(KandidatKursSensor(coordinator, entry, kid_id))
-        if new_entities:
-            async_add_entities(new_entities, update_before_add=True)
-
-    for kid_id in coordinator.get_kandidaten():
-        known_ids.add(kid_id)
-
-    initial_entities = [
-        KandidatKursSensor(coordinator, entry, kid_id)
-        for kid_id in coordinator.get_kandidaten()
-    ]
-    async_add_entities(initial_entities, update_before_add=True)
-
-    entry.async_on_unload(coordinator.async_add_listener(_handle_coordinator_update))
+    setup_candidate_entities(entry, async_add_entities, KandidatKursSensor)
 
 
-class KandidatKursSensor(CoordinatorEntity[MyPortfolioCandidateCoordinator], SensorEntity):
+class KandidatKursSensor(MyPortfolioCandidateEntity, SensorEntity):
     """Aktueller Kurs eines My Portfolio Candidate."""
 
-    _attr_has_entity_name = True
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = "EUR"
 
     def __init__(
         self,
         coordinator: MyPortfolioCandidateCoordinator,
-        entry: ConfigEntry,
+        entry: MyPortfolioCandidateConfigEntry,
         kid_id: str,
     ) -> None:
-        super().__init__(coordinator)
-        self._kid_id = kid_id
-        self._attr_unique_id = f"{kid_id}_kurs"
-        self._attr_name = self._display_name(coordinator.get_kandidaten().get(kid_id, {}))
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=f"{NAME} – {coordinator.liste_name}",
-            manufacturer="My Portfolio Candidate",
-            model="ING / Yahoo Finance",
-            entry_type=DeviceEntryType.SERVICE,
-        )
-
-    @staticmethod
-    def _display_name(kid: dict) -> str:
-        bezeichnung = (kid.get(ATTR_BEZEICHNUNG) or "").strip()
-        return bezeichnung if bezeichnung else kid.get(ATTR_KUERZEL, "Unbekannt")
-
-    @property
-    def _base(self) -> dict[str, Any]:
-        return self.coordinator.get_kandidaten().get(self._kid_id, {})
-
-    @property
-    def _data(self) -> dict[str, Any]:
-        if self.coordinator.data is None:
-            return {}
-        return self.coordinator.data.get(self._kid_id, {})
+        super().__init__(coordinator, entry, kid_id, "kurs")
 
     @property
     def native_value(self) -> float | None:
@@ -141,10 +88,3 @@ class KandidatKursSensor(CoordinatorEntity[MyPortfolioCandidateCoordinator], Sen
         if self._data.get(ATTR_KURS_UNTERSCHRITTEN):
             return "mdi:alarm-light"
         return "mdi:chart-line"
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        new_name = self._display_name(self._base)
-        if new_name != self._attr_name:
-            self._attr_name = new_name
-        super()._handle_coordinator_update()

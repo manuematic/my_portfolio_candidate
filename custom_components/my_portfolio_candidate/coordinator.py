@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import aiohttp
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -40,23 +43,44 @@ from .ing import fetch_price_ing
 
 _LOGGER = logging.getLogger(__name__)
 
-# MESZ = UTC+2 (Sommerzeit), MEZ = UTC+1 (Winterzeit)
-# HA liefert datetime.now(timezone.utc) – wir vergleichen mit lokaler Stunde
-_MESZ = timezone(timedelta(hours=2))
+# Börsenzeit gilt in deutscher Ortszeit (MEZ/MESZ inkl. Sommerzeitumstellung)
+_BOERSE_TZ = ZoneInfo("Europe/Berlin")
+
+type MyPortfolioCandidateConfigEntry = ConfigEntry[MyPortfolioCandidateCoordinator]
 
 
 def _is_boersenzeit() -> bool:
-    """Prüft ob aktuell Börsenzeit (09:00–20:00 MESZ)."""
-    now_mesz = datetime.now(_MESZ)
-    return BOERSE_START_HOUR <= now_mesz.hour < BOERSE_END_HOUR
+    """Prüft ob aktuell Börsenzeit (09:00–20:00 deutscher Ortszeit)."""
+    now = datetime.now(_BOERSE_TZ)
+    return BOERSE_START_HOUR <= now.hour < BOERSE_END_HOUR
 
 
-class MyPortfolioCandidateCoordinator(DataUpdateCoordinator):
+async def async_fetch_price(
+    session: aiohttp.ClientSession, kandidat: dict, default_source: str
+) -> dict:
+    """Kurs abrufen – ING primär (via ISIN), Yahoo als Fallback."""
+    quelle = kandidat.get(ATTR_DATENQUELLE) or default_source
+
+    if quelle == SOURCE_ING:
+        isin = (kandidat.get(ATTR_ISIN) or "").strip()
+        if isin:
+            return await fetch_price_ing(session, isin)
+        _LOGGER.warning(
+            "ING gewählt aber kein ISIN für '%s' – Fallback auf Yahoo",
+            kandidat.get(ATTR_KUERZEL, "?"),
+        )
+
+    # Yahoo Finance (Fallback oder explizit gewählt)
+    return await fetch_price_yahoo(session, kandidat.get(ATTR_KUERZEL, ""))
+
+
+class MyPortfolioCandidateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
     """Coordinator: Kurse abrufen und Kandidaten-Daten verwalten."""
 
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         liste_name: str,
         entry_id: str,
         scan_interval: int = DEFAULT_SCAN_INTERVAL,
@@ -65,6 +89,7 @@ class MyPortfolioCandidateCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=f"{DOMAIN}_{entry_id}",
             update_interval=timedelta(minutes=scan_interval),
         )
@@ -73,7 +98,6 @@ class MyPortfolioCandidateCoordinator(DataUpdateCoordinator):
         self.data_source = data_source
         self._store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry_id}")
         self._kandidaten: dict[str, dict] = {}
-        self._session: aiohttp.ClientSession | None = None
 
     async def async_setup(self) -> None:
         """Gespeicherte Kandidaten-Daten laden."""
@@ -85,70 +109,63 @@ class MyPortfolioCandidateCoordinator(DataUpdateCoordinator):
             self.liste_name, len(self._kandidaten), self.data_source,
         )
 
-    async def _fetch_price(self, kandidat: dict) -> dict:
-        """Kurs abrufen – ING primär (via ISIN), Yahoo als Fallback."""
-        quelle = kandidat.get(ATTR_DATENQUELLE) or self.data_source
-
-        if quelle == SOURCE_ING:
-            isin = (kandidat.get(ATTR_ISIN) or "").strip()
-            if isin:
-                return await fetch_price_ing(self._session, isin)
-            _LOGGER.warning(
-                "ING gewählt aber kein ISIN für '%s' – Fallback auf Yahoo",
-                kandidat.get(ATTR_KUERZEL, "?"),
-            )
-
-        # Yahoo Finance (Fallback oder explizit gewählt)
-        return await fetch_price_yahoo(self._session, kandidat.get(ATTR_KUERZEL, ""))
-
     async def _async_update_data(self) -> dict[str, dict]:
-        """Aktuelle Kurse für alle Kandidaten abrufen – nur zu Börsenzeiten."""
+        """Aktuelle Kurse für alle Kandidaten abrufen.
+
+        Außerhalb der Börsenzeiten wird nicht abgerufen – außer beim allerersten
+        Abruf, damit Setup prüft, dass die Kursquellen erreichbar sind.
+        """
         if not self._kandidaten:
             return {}
 
-        # Außerhalb Börsenzeiten: letzte bekannte Daten zurückgeben ohne API-Aufruf
-        if not _is_boersenzeit():
+        if self.data is not None and not _is_boersenzeit():
             _LOGGER.debug("Außerhalb Börsenzeiten – kein Kursabruf")
-            return self.data or {}
+            return self.data
 
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
-
+        session = async_get_clientsession(self.hass)
+        previous = self.data or {}
         updated_data: dict[str, dict] = {}
+        any_price = False
 
         for kid_id, kandidat in self._kandidaten.items():
-            price_data = await self._fetch_price(kandidat)
+            price_data = await async_fetch_price(session, kandidat, self.data_source)
             aktueller_kurs = price_data.get("aktueller_kurs")
+            if aktueller_kurs is not None:
+                any_price = True
+
+            old = previous.get(kid_id, {})
 
             # Letzten bekannten Kurs behalten wenn Abruf fehlschlägt
-            if aktueller_kurs is None and self.data:
-                aktueller_kurs = self.data.get(kid_id, {}).get(ATTR_AKTUELLER_KURS)
+            if aktueller_kurs is None:
+                aktueller_kurs = old.get(ATTR_AKTUELLER_KURS)
+
+            def _keep(key: str, attr: str):
+                val = price_data.get(key)
+                return val if val is not None else old.get(attr)
 
             kid_data = dict(kandidat)
             kid_data[ATTR_AKTUELLER_KURS] = aktueller_kurs
-            kid_data[ATTR_KURS_VORTAG]    = price_data.get("kurs_vortag")          or (self.data or {}).get(kid_id, {}).get(ATTR_KURS_VORTAG)
-            kid_data[ATTR_TAGES_ABS]      = price_data.get("tages_aenderung_abs")  or (self.data or {}).get(kid_id, {}).get(ATTR_TAGES_ABS)
-            kid_data[ATTR_TAGES_PCT]      = price_data.get("tages_aenderung_pct")  or (self.data or {}).get(kid_id, {}).get(ATTR_TAGES_PCT)
+            kid_data[ATTR_KURS_VORTAG] = _keep("kurs_vortag", ATTR_KURS_VORTAG)
+            kid_data[ATTR_TAGES_ABS] = _keep("tages_aenderung_abs", ATTR_TAGES_ABS)
+            kid_data[ATTR_TAGES_PCT] = _keep("tages_aenderung_pct", ATTR_TAGES_PCT)
 
             zielkurs = kandidat.get(ATTR_ZIELKURS)
+            has_target = bool(zielkurs) and float(zielkurs) > 0
 
-            # ── Differenz zum Zielkurs ────────────────────────────────────
-            if aktueller_kurs is not None and zielkurs and float(zielkurs) > 0:
+            if aktueller_kurs is not None and has_target:
                 diff_abs = round(aktueller_kurs - float(zielkurs), 4)
-                diff_pct = round(diff_abs / float(zielkurs) * 100.0, 2)
                 kid_data[ATTR_DIFFERENZ_ABS] = diff_abs
-                kid_data[ATTR_DIFFERENZ_PCT] = diff_pct
+                kid_data[ATTR_DIFFERENZ_PCT] = round(diff_abs / float(zielkurs) * 100.0, 2)
+                kid_data[ATTR_KURS_UNTERSCHRITTEN] = bool(aktueller_kurs <= float(zielkurs))
             else:
                 kid_data[ATTR_DIFFERENZ_ABS] = None
                 kid_data[ATTR_DIFFERENZ_PCT] = None
-
-            # ── Kurs unterschritten? ──────────────────────────────────────
-            if aktueller_kurs is not None and zielkurs and float(zielkurs) > 0:
-                kid_data[ATTR_KURS_UNTERSCHRITTEN] = bool(aktueller_kurs <= float(zielkurs))
-            else:
                 kid_data[ATTR_KURS_UNTERSCHRITTEN] = False
 
             updated_data[kid_id] = kid_data
+
+        if not any_price:
+            raise UpdateFailed("Kein Kurs von ING oder Yahoo Finance abrufbar")
 
         return updated_data
 
@@ -174,10 +191,10 @@ class MyPortfolioCandidateCoordinator(DataUpdateCoordinator):
     async def async_remove_kandidat(self, kid_id: str) -> None:
         self._kandidaten.pop(kid_id, None)
         await self._async_save()
+        if self.data:
+            self.async_set_updated_data(
+                {k: v for k, v in self.data.items() if k != kid_id}
+            )
 
     async def _async_save(self) -> None:
         await self._store.async_save({"kandidaten": self._kandidaten})
-
-    async def async_shutdown(self) -> None:
-        if self._session and not self._session.closed:
-            await self._session.close()

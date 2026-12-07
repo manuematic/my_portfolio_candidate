@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import (
-    DOMAIN,
     PLATFORMS,
     CONF_LISTE_NAME,
     CONF_SCAN_INTERVAL,
@@ -15,15 +13,14 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SOURCE,
 )
-from .coordinator import MyPortfolioCandidateCoordinator
+from .coordinator import MyPortfolioCandidateConfigEntry, MyPortfolioCandidateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    hass.data.setdefault(DOMAIN, {})
-
-    liste_name = entry.data[CONF_LISTE_NAME]
+async def async_setup_entry(
+    hass: HomeAssistant, entry: MyPortfolioCandidateConfigEntry
+) -> bool:
     scan_interval = entry.options.get(
         CONF_SCAN_INTERVAL,
         entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
@@ -35,16 +32,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = MyPortfolioCandidateCoordinator(
         hass,
-        liste_name=liste_name,
+        entry,
+        liste_name=entry.data[CONF_LISTE_NAME],
         entry_id=entry.entry_id,
         scan_interval=scan_interval,
         data_source=data_source,
     )
 
     await coordinator.async_setup()
+    # Raises ConfigEntryNotReady if no price source is reachable
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_options))
@@ -52,13 +51,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        coordinator: MyPortfolioCandidateCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
-        await coordinator.async_shutdown()
-    return unload_ok
+async def async_unload_entry(
+    hass: HomeAssistant, entry: MyPortfolioCandidateConfigEntry
+) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
-async def _async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def _async_update_options(
+    hass: HomeAssistant, entry: MyPortfolioCandidateConfigEntry
+) -> None:
     await hass.config_entries.async_reload(entry.entry_id)

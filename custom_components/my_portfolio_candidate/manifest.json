@@ -1,15 +1,15 @@
 {
   "domain": "my_portfolio_candidate",
   "name": "My Portfolio Candidate",
-  "version": "0.2.0",
-  "documentation": "",
-  "issue_tracker": "",
-  "codeowners": [],
-  "requirements": [
-    "aiohttp>=3.13.3"
-  ],
-  "dependencies": [],
   "after_dependencies": [],
+  "codeowners": [
+    "@manuematic"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/manuematic/my_portfolio_candidate",
   "iot_class": "cloud_polling",
-  "config_flow": true
+  "issue_tracker": "https://github.com/manuematic/my_portfolio_candidate/issues",
+  "requirements": [],
+  "version": "0.2.0"
 }

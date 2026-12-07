@@ -2,7 +2,7 @@
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 [![GitHub release](https://img.shields.io/github/release/manuematic/my_portfolio_candidate.svg)](https://github.com/manuematic/my_portfolio_candidate/releases)
-[![HA Version](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-blue.svg)](https://www.home-assistant.io/)
+[![HA Version](https://img.shields.io/badge/Home%20Assistant-2024.12%2B-blue.svg)](https://www.home-assistant.io/)
 
 Eine Home Assistant Custom Integration zur Verwaltung von **Aktienkaufkandidaten**. Für jeden Kandidaten wird ein Zielkurs hinterlegt – sobald der aktuelle Kurs diesen Wert unterschreitet, wird eine Alarmierungsentität aktiv, die sich direkt in Automationen nutzen lässt. Kursdaten werden primär von der **ING Wertpapiere API** bezogen – zuverlässig, aktuell und ohne API-Key. Als Fallback steht **Yahoo Finance** zur Verfügung.
 
@@ -42,7 +42,7 @@ Gehört zur [my_portfolio](https://github.com/manuematic/my_portfolio)-Familie.
 
 | Anforderung | Details |
 |---|---|
-| Home Assistant | Version 2024.1 oder neuer |
+| Home Assistant | Version 2024.12 oder neuer |
 | HACS | Installiert und eingerichtet |
 | Internetzugang | Für ING API und Yahoo Finance |
 | ING API-Key | Nicht erforderlich |
@@ -226,6 +226,15 @@ Entitäts-ID: `binary_sensor.<bezeichnung>_kurs_unterschritten`
 | `differenz_abs` | Differenz in € |
 | `differenz_pct` | Differenz in % |
 | `liste` | Name der Kandidatenliste |
+
+---
+
+## 🗑️ Entfernen
+
+1. **Einstellungen → Geräte & Dienste → My Portfolio Candidate** öffnen
+2. Bei der gewünschten Liste auf **⋮ → Löschen** klicken – Kandidaten, Entitäten und das Gerät dieser Liste werden entfernt
+3. Optional: Integration in HACS deinstallieren und die Dashboard-Ressource `/local/my-portfolio-candidate/my-portfolio-candidate-card.js` unter *Einstellungen → Dashboards → Ressourcen* entfernen
+4. Home Assistant neu starten
 
 ---
 

@@ -8,16 +8,11 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorDeviceClass,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity import DeviceInfo, EntityCategory
-from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    DOMAIN,
-    NAME,
     ATTR_BEZEICHNUNG,
     ATTR_KUERZEL,
     ATTR_ISIN,
@@ -30,83 +25,34 @@ from .const import (
     ATTR_DIFFERENZ_PCT,
     ATTR_KURS_UNTERSCHRITTEN,
 )
-from .coordinator import MyPortfolioCandidateCoordinator
+from .coordinator import MyPortfolioCandidateConfigEntry, MyPortfolioCandidateCoordinator
+from .entity import MyPortfolioCandidateEntity, setup_candidate_entities
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: MyPortfolioCandidateConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: MyPortfolioCandidateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    known_ids: set[str] = set()
-
-    @callback
-    def _handle_coordinator_update() -> None:
-        new_entities = []
-        for kid_id in coordinator.get_kandidaten():
-            if kid_id not in known_ids:
-                known_ids.add(kid_id)
-                new_entities.append(KursUnterschrittenSensor(coordinator, entry, kid_id))
-        if new_entities:
-            async_add_entities(new_entities, update_before_add=True)
-
-    for kid_id in coordinator.get_kandidaten():
-        known_ids.add(kid_id)
-
-    initial_entities = [
-        KursUnterschrittenSensor(coordinator, entry, kid_id)
-        for kid_id in coordinator.get_kandidaten()
-    ]
-    async_add_entities(initial_entities, update_before_add=True)
-
-    entry.async_on_unload(coordinator.async_add_listener(_handle_coordinator_update))
+    setup_candidate_entities(entry, async_add_entities, KursUnterschrittenSensor)
 
 
-class KursUnterschrittenSensor(
-    CoordinatorEntity[MyPortfolioCandidateCoordinator], BinarySensorEntity
-):
+class KursUnterschrittenSensor(MyPortfolioCandidateEntity, BinarySensorEntity):
     """Binary Sensor: True wenn aktueller Kurs ≤ Zielkurs."""
 
-    _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _name_suffix = " – Kurs unterschritten"
 
     def __init__(
         self,
         coordinator: MyPortfolioCandidateCoordinator,
-        entry: ConfigEntry,
+        entry: MyPortfolioCandidateConfigEntry,
         kid_id: str,
     ) -> None:
-        super().__init__(coordinator)
-        self._kid_id = kid_id
-        self._attr_unique_id = f"{kid_id}_unterschritten"
-        kid = coordinator.get_kandidaten().get(kid_id, {})
-        self._attr_name = f"{self._display_name(kid)} – Kurs unterschritten"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=f"{NAME} – {coordinator.liste_name}",
-            manufacturer="My Portfolio Candidate",
-            model="ING / Yahoo Finance",
-            entry_type=DeviceEntryType.SERVICE,
-        )
-
-    @staticmethod
-    def _display_name(kid: dict) -> str:
-        bezeichnung = (kid.get(ATTR_BEZEICHNUNG) or "").strip()
-        return bezeichnung if bezeichnung else kid.get(ATTR_KUERZEL, "Unbekannt")
-
-    @property
-    def _base(self) -> dict[str, Any]:
-        return self.coordinator.get_kandidaten().get(self._kid_id, {})
-
-    @property
-    def _data(self) -> dict[str, Any]:
-        if self.coordinator.data is None:
-            return {}
-        return self.coordinator.data.get(self._kid_id, {})
+        super().__init__(coordinator, entry, kid_id, "unterschritten")
 
     @property
     def is_on(self) -> bool:
@@ -134,10 +80,3 @@ class KursUnterschrittenSensor(
     @property
     def icon(self) -> str:
         return "mdi:alarm-light" if self.is_on else "mdi:alarm-light-outline"
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        new_name = f"{self._display_name(self._base)} – Kurs unterschritten"
-        if new_name != self._attr_name:
-            self._attr_name = new_name
-        super()._handle_coordinator_update()

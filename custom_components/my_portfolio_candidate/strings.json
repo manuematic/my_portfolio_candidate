@@ -8,6 +8,11 @@
           "liste_name": "Listen-Name",
           "data_source": "Standard-Kursquelle",
           "scan_interval": "Aktualisierungsintervall"
+        },
+        "data_description": {
+          "liste_name": "Eindeutiger Name der Liste, z. B. „Meine Purchase Candidates“.",
+          "data_source": "Standard-Kursquelle für Kandidaten ohne eigene Auswahl.",
+          "scan_interval": "Abstand der Kursabrufe in Minuten. Abgerufen wird nur zu Börsenzeiten (09:00–20:00 deutscher Zeit)."
         }
       }
     },
@@ -25,6 +30,9 @@
         "description": "Aktuelle Kandidaten:\n{overview}",
         "data": {
           "action": "Aktion wählen"
+        },
+        "data_description": {
+          "action": "Was möchtest du tun?"
         }
       },
       "add_kandidat": {
@@ -40,10 +48,16 @@
           "memo_stoppkurs": "Memo-Stoppkurs (nur Notiz, keine Funktion)",
           "notiz": "Notiz (max. 50 Zeichen)"
         },
-        "errors": {
-          "isin_required": "ISIN ist Pflicht wenn ING als Kursquelle gewählt ist",
-          "invalid_kuerzel": "Bitte gib ein gültiges Börsenkürzel ein.",
-          "notiz_too_long": "Die Notiz darf maximal 50 Zeichen lang sein."
+        "data_description": {
+          "bezeichnung": "Anzeigename des Kandidaten.",
+          "kuerzel": "Yahoo-Finance-Symbol, z. B. AAPL oder BAS.DE.",
+          "datenquelle": "ING nutzt die ISIN, Yahoo Finance das Börsenkürzel.",
+          "wkn": "Optionale Wertpapierkennnummer, nur zur Information.",
+          "isin": "Pflicht, wenn ING als Kursquelle gewählt ist.",
+          "zielkurs": "Der Alarm-Sensor schaltet ein, sobald der Kurs diesen Wert erreicht oder unterschreitet.",
+          "memo_zielkurs": "Reines Merkfeld ohne Funktion.",
+          "memo_stoppkurs": "Reines Merkfeld ohne Funktion.",
+          "notiz": "Freitext, maximal 50 Zeichen, ohne Funktion."
         }
       },
       "select_kandidat": {
@@ -52,6 +66,10 @@
         "data": {
           "kid_id": "Kandidat",
           "action": "Aktion"
+        },
+        "data_description": {
+          "kid_id": "Kandidat, der bearbeitet oder gelöscht werden soll.",
+          "action": "Gewünschte Aktion."
         }
       },
       "edit_kandidat": {
@@ -67,10 +85,16 @@
           "memo_stoppkurs": "Memo-Stoppkurs (nur Notiz, keine Funktion)",
           "notiz": "Notiz (max. 50 Zeichen)"
         },
-        "errors": {
-          "isin_required": "ISIN ist Pflicht wenn ING als Kursquelle gewählt ist",
-          "invalid_kuerzel": "Bitte gib ein gültiges Börsenkürzel ein.",
-          "notiz_too_long": "Die Notiz darf maximal 50 Zeichen lang sein."
+        "data_description": {
+          "bezeichnung": "Anzeigename des Kandidaten.",
+          "kuerzel": "Yahoo-Finance-Symbol, z. B. AAPL oder BAS.DE.",
+          "datenquelle": "ING nutzt die ISIN, Yahoo Finance das Börsenkürzel.",
+          "wkn": "Optionale Wertpapierkennnummer, nur zur Information.",
+          "isin": "Pflicht, wenn ING als Kursquelle gewählt ist.",
+          "zielkurs": "Der Alarm-Sensor schaltet ein, sobald der Kurs diesen Wert erreicht oder unterschreitet.",
+          "memo_zielkurs": "Reines Merkfeld ohne Funktion.",
+          "memo_stoppkurs": "Reines Merkfeld ohne Funktion.",
+          "notiz": "Freitext, maximal 50 Zeichen, ohne Funktion."
         }
       },
       "confirm_delete": {
@@ -78,6 +102,9 @@
         "description": "Möchtest du den Kandidaten \"{kuerzel}\" wirklich aus der Liste entfernen?",
         "data": {
           "confirm": "Ja, Kandidat löschen"
+        },
+        "data_description": {
+          "confirm": "Aktivieren, um den Kandidaten und seine Entitäten endgültig zu entfernen."
         }
       },
       "settings": {
@@ -85,11 +112,39 @@
         "data": {
           "data_source": "Standard-Kursquelle",
           "scan_interval": "Aktualisierungsintervall (Minuten)"
+        },
+        "data_description": {
+          "data_source": "Standard-Kursquelle für Kandidaten ohne eigene Auswahl.",
+          "scan_interval": "Abstand der Kursabrufe in Minuten."
         }
       }
     },
     "error": {
-      "invalid_kuerzel": "Bitte gib ein gültiges Börsenkürzel ein."
+      "invalid_kuerzel": "Bitte gib ein gültiges Börsenkürzel ein.",
+      "isin_required": "ISIN ist Pflicht, wenn ING als Kursquelle gewählt ist.",
+      "notiz_too_long": "Die Notiz darf maximal 50 Zeichen lang sein.",
+      "price_not_found": "Für diesen Kandidaten konnte kein Kurs abgerufen werden. Bitte Kürzel/ISIN und Kursquelle prüfen."
+    }
+  },
+  "selector": {
+    "data_source": {
+      "options": {
+        "ing": "ING (via ISIN – primär, DE & internationale Aktien)",
+        "yahoo_finance": "Yahoo Finance (via Kürzel – Fallback, US-Aktien, ETFs)"
+      }
+    },
+    "menu_action": {
+      "options": {
+        "add": "➕ Kandidat hinzufügen",
+        "edit": "✏️ Kandidat bearbeiten / löschen",
+        "settings": "⚙️ Einstellungen"
+      }
+    },
+    "candidate_action": {
+      "options": {
+        "edit": "✏️ Bearbeiten",
+        "delete": "🗑️ Löschen"
+      }
     }
   }
 }

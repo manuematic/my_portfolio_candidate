@@ -7,6 +7,8 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.entity_registry import async_get as async_get_er
 
 from .const import (
     DOMAIN,
@@ -28,17 +30,21 @@ from .const import (
     ATTR_MEMO_STOPPKURS,
     NOTIZ_MAX_LEN,
 )
+from .coordinator import async_fetch_price
 
 _LOGGER = logging.getLogger(__name__)
 
 
 # ── Hilfsfunktionen ───────────────────────────────────────────────────────────
 
-def _source_label(source: str) -> str:
-    return {
-        SOURCE_ING:   "ING (via ISIN – primär, DE & internationale Aktien)",
-        SOURCE_YAHOO: "Yahoo Finance (via Kürzel – Fallback, US-Aktien, ETFs)",
-    }.get(source, source)
+def _source_selector() -> selector.SelectSelector:
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[SOURCE_ING, SOURCE_YAHOO],
+            mode=selector.SelectSelectorMode.LIST,
+            translation_key="data_source",
+        )
+    )
 
 
 def _kandidat_schema(defaults: dict | None = None) -> vol.Schema:
@@ -50,15 +56,7 @@ def _kandidat_schema(defaults: dict | None = None) -> vol.Schema:
         vol.Required(ATTR_KUERZEL, default=d.get(ATTR_KUERZEL, "")): selector.selector(
             {"text": {"type": "text"}}
         ),
-        vol.Required(ATTR_DATENQUELLE, default=d.get(ATTR_DATENQUELLE, SOURCE_ING)): selector.selector({
-            "select": {
-                "options": [
-                    {"value": SOURCE_ING,   "label": _source_label(SOURCE_ING)},
-                    {"value": SOURCE_YAHOO, "label": _source_label(SOURCE_YAHOO)},
-                ],
-                "mode": "list",
-            }
-        }),
+        vol.Required(ATTR_DATENQUELLE, default=d.get(ATTR_DATENQUELLE, SOURCE_ING)): _source_selector(),
         vol.Optional(ATTR_WKN, default=d.get(ATTR_WKN, "")): selector.selector(
             {"text": {"type": "text"}}
         ),
@@ -125,15 +123,7 @@ class MyPortfolioCandidateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_LISTE_NAME, default="Meine Purchase Candidates"): selector.selector(
                     {"text": {"type": "text"}}
                 ),
-                vol.Required(CONF_DATA_SOURCE, default=DEFAULT_SOURCE): selector.selector({
-                    "select": {
-                        "options": [
-                            {"value": SOURCE_ING,   "label": _source_label(SOURCE_ING)},
-                            {"value": SOURCE_YAHOO, "label": _source_label(SOURCE_YAHOO)},
-                        ],
-                        "mode": "list",
-                    }
-                }),
+                vol.Required(CONF_DATA_SOURCE, default=DEFAULT_SOURCE): _source_selector(),
                 vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): selector.selector(
                     {"number": {"min": 1, "max": 1440, "step": 1, "mode": "box",
                                 "unit_of_measurement": "min"}}
@@ -179,17 +169,21 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
             if action == "settings":
                 return await self.async_step_settings()
 
-        actions = [selector.SelectOptionDict(value="add", label="➕ Kandidat hinzufügen")]
+        actions = ["add"]
         if kandidaten:
-            actions.append(selector.SelectOptionDict(value="edit", label="✏️  Kandidat bearbeiten / löschen"))
-        actions.append(selector.SelectOptionDict(value="settings", label="⚙️  Einstellungen"))
+            actions.append("edit")
+        actions.append("settings")
 
         return self.async_show_form(
             step_id="init",
             description_placeholders={"overview": overview},
             data_schema=vol.Schema({
-                vol.Required("action"): selector.selector(
-                    {"select": {"options": actions, "mode": "list"}}
+                vol.Required("action"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=actions,
+                        mode=selector.SelectSelectorMode.LIST,
+                        translation_key="menu_action",
+                    )
                 )
             }),
         )
@@ -214,13 +208,16 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
                 errors[ATTR_NOTIZ] = "notiz_too_long"
             else:
                 kid_data = self._build_kandidat_data(user_input, kuerzel, isin)
-                if coordinator:
-                    await coordinator.async_add_kandidat(kid_data)
-                return self.async_create_entry(title="", data=_current_options(self.config_entry))
+                if not await self._async_price_available(kid_data, coordinator):
+                    errors["base"] = "price_not_found"
+                else:
+                    if coordinator:
+                        await coordinator.async_add_kandidat(kid_data)
+                    return self.async_create_entry(title="", data=_current_options(self.config_entry))
 
         return self.async_show_form(
             step_id="add_kandidat",
-            data_schema=_kandidat_schema(),
+            data_schema=_kandidat_schema(defaults=user_input),
             errors=errors,
         )
 
@@ -258,15 +255,13 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
                 vol.Required("kid_id"): selector.selector(
                     {"select": {"options": options, "mode": "list"}}
                 ),
-                vol.Required("action"): selector.selector({
-                    "select": {
-                        "options": [
-                            selector.SelectOptionDict(value="edit",   label="✏️  Bearbeiten"),
-                            selector.SelectOptionDict(value="delete", label="🗑️  Löschen"),
-                        ],
-                        "mode": "list",
-                    }
-                }),
+                vol.Required("action"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=["edit", "delete"],
+                        mode=selector.SelectSelectorMode.LIST,
+                        translation_key="candidate_action",
+                    )
+                ),
             }),
         )
 
@@ -292,13 +287,16 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
                 errors[ATTR_NOTIZ] = "notiz_too_long"
             else:
                 kid_data = self._build_kandidat_data(user_input, kuerzel, isin)
-                if coordinator and self._selected_kid_id:
-                    await coordinator.async_update_kandidat(self._selected_kid_id, kid_data)
-                return self.async_create_entry(title="", data=_current_options(self.config_entry))
+                if not await self._async_price_available(kid_data, coordinator):
+                    errors["base"] = "price_not_found"
+                else:
+                    if coordinator and self._selected_kid_id:
+                        await coordinator.async_update_kandidat(self._selected_kid_id, kid_data)
+                    return self.async_create_entry(title="", data=_current_options(self.config_entry))
 
         return self.async_show_form(
             step_id="edit_kandidat",
-            data_schema=_kandidat_schema(defaults=kid),
+            data_schema=_kandidat_schema(defaults=user_input or kid),
             description_placeholders={"kuerzel": kid.get(ATTR_KUERZEL, "?")},
             errors=errors,
         )
@@ -313,7 +311,6 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
 
         if user_input is not None:
             if user_input.get("confirm") and coordinator and self._selected_kid_id:
-                from homeassistant.helpers.entity_registry import async_get as async_get_er
                 ent_reg = async_get_er(self.hass)
                 # Sensor und Binary Sensor entfernen
                 for suffix in ["_kurs", "_unterschritten"]:
@@ -346,15 +343,7 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="settings",
             data_schema=vol.Schema({
-                vol.Required(CONF_DATA_SOURCE, default=opts[CONF_DATA_SOURCE]): selector.selector({
-                    "select": {
-                        "options": [
-                            {"value": SOURCE_ING,   "label": _source_label(SOURCE_ING)},
-                            {"value": SOURCE_YAHOO, "label": _source_label(SOURCE_YAHOO)},
-                        ],
-                        "mode": "list",
-                    }
-                }),
+                vol.Required(CONF_DATA_SOURCE, default=opts[CONF_DATA_SOURCE]): _source_selector(),
                 vol.Required(CONF_SCAN_INTERVAL, default=opts[CONF_SCAN_INTERVAL]): selector.selector(
                     {"number": {"min": 1, "max": 1440, "step": 1, "mode": "box",
                                 "unit_of_measurement": "min"}}
@@ -365,7 +354,15 @@ class MyPortfolioCandidateOptionsFlow(config_entries.OptionsFlow):
     # ── Hilfsmethoden ─────────────────────────────────────────────────────
 
     def _get_coordinator(self):
-        return self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        return getattr(self.config_entry, "runtime_data", None)
+
+    async def _async_price_available(self, kid_data: dict, coordinator) -> bool:
+        """Prüfen, ob für den Kandidaten ein Kurs abrufbar ist."""
+        default_source = _current_options(self.config_entry)[CONF_DATA_SOURCE]
+        price = await async_fetch_price(
+            async_get_clientsession(self.hass), kid_data, default_source
+        )
+        return price.get("aktueller_kurs") is not None
 
     @staticmethod
     def _build_kandidat_data(user_input: dict, kuerzel: str, isin: str) -> dict:
